@@ -2975,6 +2975,25 @@ static bool isGenericName(Parser* parser, Name* name)
     return lookupResult.item.declRef.is<GenericDecl>();
 }
 
+/// Return true if `checkedExpr`, the result of semantic checking, denotes a value rather
+/// than a type or generic (`TypeType`), a function, an overload set or a namespace.
+///
+/// Only a declaration can be applied to generic arguments, so a `<` after a value is a
+/// comparison. Consider `uv.y < a || uv.y > (a)` with `float2 uv`: `uv.y` checks to a
+/// `SwizzleExpr` of type `float`, which is a value. We decide by the type rather than by
+/// the kind of expression because checking a term on its own wraps the temporaries it
+/// needs in a `LetExpr`: on an interface-typed field `h.foo`, both the value `h.foo.p` and
+/// the generic method `h.foo.method` check to a `LetExpr` that binds the opened `h.foo`,
+/// and only the type tells them apart.
+///
+static bool isCheckedValueExpr(Expr* checkedExpr)
+{
+    Type* type = checkedExpr->type.type;
+    SLANG_ASSERT(type);
+    return !as<ErrorType>(type) && !as<TypeType>(type) && !as<FuncType>(type) &&
+           !as<OverloadGroupType>(type) && !as<NamespaceType>(type);
+}
+
 enum class BaseGenericKind
 {
     Unknown,
@@ -3027,6 +3046,10 @@ static Expr* tryParseGenericApp(Parser* parser, Expr* base)
                     break;
                 }
             }
+        }
+        else if (isCheckedValueExpr(checkedBase))
+        {
+            baseKind = BaseGenericKind::NonGeneric;
         }
 
         if (as<MemberExpr>(base) &&
